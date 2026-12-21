@@ -747,7 +747,8 @@ function capturedVarNames(blocks: any[]): Set<string> {
       if (key) names.add(String(key).trim())
     }
   }
-  const setRe = /variables\.set\(\s*['"]([^'"]+)['"]/g
+  // The backslashes: JSON.stringify writes a script's own double quotes as \".
+  const setRe = /variables\.set\(\s*\\?['"]([^'"\\]+)\\?['"]/g
   for (const m of JSON.stringify(blocks).matchAll(setRe)) names.add(m[1])
   return names
 }
