@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { calculateAgentReadiness } from "./readiness";
+import { calculateAgentReadiness } from "./readiness"
+import type { VerifyTargetCheck } from "../nodes/ToolNode";
+
 import type {
   ToolBlockConfig,
   ToolParamDef,
@@ -38,6 +40,8 @@ const validTool = (
   ...overrides,
 });
 
+const Validchecks: VerifyTargetCheck[] = [{ valid: true, message: "" }];
+
 describe("calculateAgentReadiness", () => {
   it("returns zero when the tool is null", () => {
     expect(calculateAgentReadiness(null)).toEqual({
@@ -47,7 +51,7 @@ describe("calculateAgentReadiness", () => {
   });
 
   it("scores a complete tool at 100 when its request was found", () => {
-    expect(calculateAgentReadiness(validTool(), [], true)).toEqual({
+    expect(calculateAgentReadiness(validTool(), [], true, Validchecks)).toEqual({
       score: 100,
       suggestion: null,
     });
@@ -58,6 +62,7 @@ describe("calculateAgentReadiness", () => {
       validTool({ requestSectionLabel: undefined }),
       [],
       false,
+      Validchecks
     );
 
     expect(result.score).toBe(60);
@@ -69,6 +74,7 @@ describe("calculateAgentReadiness", () => {
       validTool({ params: [validParam({ binds: "missing" })] }),
       ["query"],
       true,
+      Validchecks
     );
 
     expect(result.score).toBe(94);
@@ -85,6 +91,7 @@ describe("calculateAgentReadiness", () => {
       }),
       ["first", "second"],
       true,
+      Validchecks
     );
 
     expect(result.score).toBe(97);
@@ -103,6 +110,7 @@ describe("calculateAgentReadiness", () => {
       }),
       ["query"],
       true,
+      Validchecks
     );
 
     expect(result.score).toBeLessThanOrEqual(100);
@@ -117,6 +125,7 @@ describe("calculateAgentReadiness", () => {
       }),
       [],
       true,
+      [{ valid: false, message: "Select a verification file or section." }]
     );
 
     expect(result.score).toBe(80);
@@ -136,7 +145,7 @@ describe("calculateAgentReadiness", () => {
 
   it("gives full points to a request whose placeholders are left to the environment", () => {
     // No param row is how a value stays hidden from the agent (base URL, API key).
-    const result = calculateAgentReadiness(validTool(), ["BASE_URL", "API_KEY"], true);
+    const result = calculateAgentReadiness(validTool(), ["BASE_URL", "API_KEY"], true, Validchecks);
 
     expect(result.score).toBe(100);
     expect(result.suggestion).toBe(
@@ -145,9 +154,54 @@ describe("calculateAgentReadiness", () => {
   });
 
   it("does not ask for parameters for runtime and generated values", () => {
-    expect(calculateAgentReadiness(validTool(), ["process.token", "$faker.name"], true)).toEqual({
+    expect(calculateAgentReadiness(validTool(), ["process.token", "$faker.name"], true, Validchecks)).toEqual({
       score: 100,
       suggestion: null,
     });
+  });
+
+  it("does not award verification points for duplicate targets", () => {
+    const result = calculateAgentReadiness(
+      validTool({
+        verifies: [
+          validVerify({ filePath: "/api.void", sectionLabel: "Search" }),
+          validVerify({ filePath: "/api.void", sectionLabel: "Search" }),
+        ],
+      }),
+      [],
+      true,
+      Validchecks,
+    );
+
+    expect(result.score).toBe(80);
+    expect(result.suggestion).toBe(
+      "Two verification rows select the same request. Change one target.",
+    );
+  });
+
+  it("does not award verification points while checks are pending", () => {
+    const result = calculateAgentReadiness(
+      validTool(),
+      [],
+      true,
+      [null],
+    );
+
+    expect(result.score).toBe(80);
+    expect(result.suggestion).toBe("Checking verification requests…");
+  });
+
+  it("averages verification results across multiple targets", () => {
+    const result = calculateAgentReadiness(
+      validTool(),
+      [],
+      true,
+      [
+        { valid: true, message: "" },
+        { valid: false, message: "The selected section has no request." },
+      ],
+    );
+
+    expect(result.score).toBe(90);
   });
 });

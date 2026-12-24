@@ -1,13 +1,8 @@
 import type { ToolBlockConfig } from "./toolBlocks";
+import type { VerifyTargetCheck } from "../nodes/ToolNode";
 
 const UNSET_SECTION = "__unset__";
 const TOOL_NAME_REGEX = /^[A-Za-z0-9_.-]{1,128}$/;
-
-function isValidSectionLabel(value: unknown): boolean {
-  return typeof value === "string"
-    && value !== UNSET_SECTION
-    && (value === "" || value.trim().length > 0);
-}
 
 type AgentReadinessResult = {
   score: number;
@@ -18,6 +13,7 @@ export function calculateAgentReadiness(
   tool: ToolBlockConfig | null,
   tokens: string[] = [],
   hasRequestInSelectedSection: boolean = false,
+  verifyChecks: (VerifyTargetCheck | null)[] = []
 ): AgentReadinessResult {
   if (!tool) {
     return { score: 0, suggestion: null };
@@ -164,30 +160,54 @@ export function calculateAgentReadiness(
   // Verification requests
   const verifies = tool.verifies;
 
-  if (verifies && verifies.length > 0) {
-    const qualityScores = verifies.map((entry) => {
-      const hasFilePath =
-        typeof entry.filePath === "string" &&
-        entry.filePath.trim().length > 0;
+  if (verifies.length === 0) {
+    suggestion ??= "Add at least one verification request.";
+  } else {
+    const seenTargets = new Set<string>();
 
-      const hasSectionLabel =
-        isValidSectionLabel(entry.sectionLabel);
-
-      const validVerification = hasFilePath || hasSectionLabel;
-
-      if (validVerification) {
-        return 100;
+    const hasDuplicate = verifies.some((entry) => {
+      if (
+        entry.sectionLabel === UNSET_SECTION ||
+        typeof entry.sectionLabel !== "string"
+      ) {
+        return false;
       }
 
-      suggestion ??= "Select a verification file or section.";
-      return 0;
+      const targetKey = JSON.stringify([
+        entry.filePath?.trim() ?? "",
+        entry.sectionLabel.trim().toLowerCase(),
+      ]);
+
+      if (seenTargets.has(targetKey)) return true;
+
+      seenTargets.add(targetKey);
+      return false;
     });
 
-    const averageQuality = qualityScores.reduce((sum, value) => sum + value, 0) / verifies.length;
+    if (hasDuplicate) {
+      // No verification points when duplicate targets exist.
+      suggestion ??=
+        "Two verification rows select the same request. Change one target.";
+    } else {
+      const qualityScores = verifyChecks.map((check) => {
+        if (check == null) {
+          suggestion ??= "Checking verification requests…";
+          return 0;
+        }
 
-    score += Math.floor((averageQuality / 100) * 20);
-  } else {
-    suggestion ??= "Add at least one verification request.";
+        if (!check.valid) {
+          suggestion ??= check.message;
+          return 0;
+        }
+
+        return 100;
+      });
+
+      const averageQuality =
+        qualityScores.reduce((sum, value) => sum + value, 0) / verifyChecks.length;
+
+      score += Math.floor((averageQuality / 100) * 20);
+    }
   }
 
   return {

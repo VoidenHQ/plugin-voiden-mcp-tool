@@ -15,7 +15,7 @@ import { Wand2 } from "lucide-react";
 import { FilePickerCell, SectionLabelCell, UNSET_SECTION } from "../components/Row";
 import { getSectionBlocksAtPos, getSectionBlocksByLabel } from "../lib/toolBlocks";
 import { useToolCapabilityProvider } from "@/core/tools/toolCapabilityRegistry";
-import type { ToolParamDef } from "../lib/toolBlocks";
+import type { ToolParamDef, ToolVerifyEntry } from "../lib/toolBlocks";
 import { resolveToolBlock } from "../lib/toolBlocks";
 import { calculateAgentReadiness } from "../lib/readiness";
 
@@ -47,6 +47,10 @@ type RequestContext = {
   hasRequestInSelectedSection: boolean;
 } | null;
 
+export type VerifyTargetCheck = {
+  valid: boolean;
+  message: string;
+}
 // Header/query/path param tables a `{{token}}` might live in — each is a
 // real TipTap table (Key/Value/optional Description columns), same schema
 // voiden-rest-api's own getTable() reads (getRequestFromJson.ts). Read
@@ -115,6 +119,78 @@ export const createToolNode = (NodeViewWrapper: any, RequestBlockHeader: any) =>
     // section) — see toolBlocks.ts's ToolBlockConfig for the full contract.
     const isBound = requestSectionLabel !== null && requestSectionLabel !== undefined;
     const sectionValue = isBound ? requestSectionLabel : UNSET_SECTION;
+    const tool = resolveToolBlock([props.node.toJSON()]);
+
+    // verification checks
+    const [verifyChecks, setVerifyChecks] = useState<(VerifyTargetCheck | null)[]>([]);
+    const verifyRowsSignature = JSON.stringify(tool?.verifies ?? []);
+    const ownFilePath = props.editor?.storage?.source;
+
+    useEffect(() => {
+      let cancelled = false;
+
+      const checkTargets = async () => {
+        const entries = JSON.parse(verifyRowsSignature) as ToolVerifyEntry[];
+
+        // null means this row is currently being checked.
+        setVerifyChecks(entries.map(() => null));
+
+        const results = await Promise.all(
+          entries.map(async (entry): Promise<VerifyTargetCheck> => {
+            if (entry.sectionLabel === UNSET_SECTION) {
+              return { valid: false, message: "Select a verification file or section." };
+            }
+
+            try {
+              let blocks: any[] | null;
+
+              if (entry.filePath?.trim()) {
+                // Different file: load its selected section through the provider.
+                blocks = provider
+                  ? await provider.getSectionBlocks(
+                    entry.filePath,
+                    entry.sectionLabel,
+                    ownFilePath,
+                  )
+                  : null;
+              } else {
+                // Same file: read the selected section from the live editor.
+                blocks = getSectionBlocksByLabel(
+                  props.editor.state.doc,
+                  entry.sectionLabel,
+                );
+
+              }
+
+              if (blocks === null) {
+                return { valid: false, message: "The selected file or section was not found." };
+              }
+
+              const hasRequest = blocks.some((block) =>
+                ["request", "gqlquery", "mcp-connection", "socket-request"].includes(
+                  block.type,
+                ),
+              );
+
+              return hasRequest
+                ? { valid: true, message: "" }
+                : { valid: false, message: "The selected section has no request." };
+            } catch {
+              return { valid: false, message: "The selected file could not be read." };
+            }
+          }),
+        );
+
+        if (!cancelled) {
+          setVerifyChecks(results);
+        }
+      };
+      void checkTargets();
+
+      return () => {
+        cancelled = true;
+      };
+    }, [props.editor,verifyRowsSignature,provider,ownFilePath]);
 
     useEffect(() => {
       let cancelled = false;
@@ -143,11 +219,11 @@ export const createToolNode = (NodeViewWrapper: any, RequestBlockHeader: any) =>
       };
     }, [props.editor, props.getPos, provider, requestFilePath, requestSectionLabel]);
 
-    const tool = resolveToolBlock([props.node.toJSON()]);
     const readinessScore = calculateAgentReadiness(
       tool,
       requestdata?.tokens ?? [],
       requestdata?.hasRequestInSelectedSection ?? false,
+      verifyChecks
     );
     const setBoundSection = (v: string) => {
       if (v === UNSET_SECTION) {
