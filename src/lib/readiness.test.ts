@@ -193,7 +193,9 @@ describe("calculateAgentReadiness", () => {
 
   it("averages verification results across multiple targets", () => {
     const result = calculateAgentReadiness(
-      validTool(),
+      validTool({
+        verifies: [validVerify(), validVerify({ filePath: "/other.void" })],
+      }),
       [],
       true,
       [
@@ -203,5 +205,20 @@ describe("calculateAgentReadiness", () => {
     );
 
     expect(result.score).toBe(90);
+  });
+
+  it("does not show NaN before verification checks have run", () => {
+    const result = calculateAgentReadiness(validTool(), [], true, []);
+    expect(result.score).toBe(80);
+    expect(result.suggestion).toBe("Checking verification requests…");
+  });
+
+  it("treats a verification row without a result yet as still checking", () => {
+    const tool = validTool({
+      verifies: [validVerify(), validVerify({ filePath: "/other.void" })],
+    });
+    const result = calculateAgentReadiness(tool, [], true, Validchecks);
+    expect(result.score).toBe(90);
+    expect(result.suggestion).toBe("Checking verification requests…");
   });
 });

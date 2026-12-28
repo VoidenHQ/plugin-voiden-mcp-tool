@@ -189,7 +189,10 @@ export function calculateAgentReadiness(
       suggestion ??=
         "Two verification rows select the same request. Change one target.";
     } else {
-      const qualityScores = verifyChecks.map((check) => {
+      // One score per row; a row without a result yet is still being checked.
+      const qualityScores = verifies.map((_, index) => {
+        const check = verifyChecks[index] ?? null;
+
         if (check == null) {
           suggestion ??= "Checking verification requests…";
           return 0;
@@ -204,7 +207,7 @@ export function calculateAgentReadiness(
       });
 
       const averageQuality =
-        qualityScores.reduce((sum, value) => sum + value, 0) / verifyChecks.length;
+        qualityScores.reduce((sum, value) => sum + value, 0) / verifies.length;
 
       score += Math.floor((averageQuality / 100) * 20);
     }

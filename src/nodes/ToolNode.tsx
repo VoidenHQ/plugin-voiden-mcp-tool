@@ -122,8 +122,14 @@ export const createToolNode = (NodeViewWrapper: any, RequestBlockHeader: any) =>
     const tool = resolveToolBlock([props.node.toJSON()]);
 
     // verification checks
-    const [verifyChecks, setVerifyChecks] = useState<(VerifyTargetCheck | null)[]>([]);
     const verifyRowsSignature = JSON.stringify(tool?.verifies ?? []);
+    // Results are kept with the rows they were checked for, so results for old rows are never shown.
+    const [verifyState, setVerifyState] = useState<{
+      signature: string;
+      checks: (VerifyTargetCheck | null)[];
+    }>({ signature: "", checks: [] });
+    const verifyChecks =
+      verifyState.signature === verifyRowsSignature ? verifyState.checks : [];
     const ownFilePath = props.editor?.storage?.source;
 
     useEffect(() => {
@@ -133,7 +139,7 @@ export const createToolNode = (NodeViewWrapper: any, RequestBlockHeader: any) =>
         const entries = JSON.parse(verifyRowsSignature) as ToolVerifyEntry[];
 
         // null means this row is currently being checked.
-        setVerifyChecks(entries.map(() => null));
+        setVerifyState({ signature: verifyRowsSignature, checks: entries.map(() => null) });
 
         const results = await Promise.all(
           entries.map(async (entry): Promise<VerifyTargetCheck> => {
@@ -182,7 +188,7 @@ export const createToolNode = (NodeViewWrapper: any, RequestBlockHeader: any) =>
         );
 
         if (!cancelled) {
-          setVerifyChecks(results);
+          setVerifyState({ signature: verifyRowsSignature, checks: results });
         }
       };
       void checkTargets();
